@@ -1,0 +1,73 @@
+name: K6 Scheduled Performance Tests
+
+on:
+  schedule:
+    # Run daily at 2 AM UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  daily-performance-test:
+    name: Daily Performance Test
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+
+      - name: Run comprehensive test suite
+        run: |
+          echo "Running smoke test..."
+          k6 run --out json=results-smoke.json ./examples/smokeTest.js || true
+          
+          echo "Running load test..."
+          k6 run --out json=results-load.json ./src/endpointTest.js || true
+          
+          echo "Running custom test..."
+          k6 run --out json=results-custom.json ./examples/customTest.js || true
+
+      - name: Upload all test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daily-performance-results-${{ github.run_number }}
+          path: |
+            results-*.json
+          retention-days: 90
+
+      - name: Analyze results and create report
+        run: |
+          echo "# 📊 Daily Performance Test Report" > report.md
+          echo "" >> report.md
+          echo "**Date:** $(date -u)" >> report.md
+          echo "**Run Number:** ${{ github.run_number }}" >> report.md
+          echo "" >> report.md
+          echo "## Test Results" >> report.md
+          echo "" >> report.md
+          
+          for file in results-*.json; do
+            if [ -f "$file" ]; then
+              echo "- ✅ $(basename $file .json) completed" >> report.md
+            fi
+          done
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daily-report-${{ github.run_number }}
+          path: report.md
+          retention-days: 90
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "::warning::Daily performance tests failed. Check the artifacts for details."

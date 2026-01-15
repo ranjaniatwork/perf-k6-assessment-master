@@ -1,0 +1,77 @@
+name: K6 Cloud Performance Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_scenario:
+        description: 'Test scenario to run'
+        required: true
+        type: choice
+        options:
+          - smoke
+          - load
+          - stress
+          - spike
+      k6_cloud_token:
+        description: 'K6 Cloud Token (optional - use secret if not provided)'
+        required: false
+        type: string
+
+jobs:
+  k6-cloud-test:
+    name: K6 Cloud Test
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+
+      - name: Set K6 Cloud Token
+        env:
+          K6_CLOUD_TOKEN: ${{ secrets.K6_CLOUD_TOKEN || github.event.inputs.k6_cloud_token }}
+        run: |
+          if [ -z "$K6_CLOUD_TOKEN" ]; then
+            echo "::error::K6_CLOUD_TOKEN is not set. Please add it to repository secrets or provide it as input."
+            exit 1
+          fi
+          echo "K6_CLOUD_TOKEN is configured"
+
+      - name: Run K6 Cloud Test
+        env:
+          K6_CLOUD_TOKEN: ${{ secrets.K6_CLOUD_TOKEN || github.event.inputs.k6_cloud_token }}
+        run: |
+          case "${{ github.event.inputs.test_scenario }}" in
+            smoke)
+              k6 cloud ./examples/smokeTest.js
+              ;;
+            load)
+              k6 cloud ./src/endpointTest.js
+              ;;
+            stress)
+              k6 cloud ./examples/stressTest.js
+              ;;
+            spike)
+              k6 cloud ./examples/spikeTest.js
+              ;;
+            *)
+              echo "Unknown test scenario"
+              exit 1
+              ;;
+          esac
+
+      - name: Test Summary
+        run: |
+          echo "## 🌩️ K6 Cloud Test Completed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Scenario:** ${{ github.event.inputs.test_scenario }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Timestamp:** $(date -u)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Check k6 Cloud dashboard for detailed results." >> $GITHUB_STEP_SUMMARY
